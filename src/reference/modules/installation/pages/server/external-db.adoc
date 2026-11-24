@@ -62,7 +62,9 @@ $ systemctl start postgresql
 
 ----
 
-Then, you need to create the `rudder` user with a secure password, and then the `rudder` database
+Then, you need to create the `rudder` user with a secure password, and then the `rudder` database.
+Make sure the password is stored as a SCRAM hash: `password_encryption` must be `scram-sha-256` in `postgresql.conf`
+(the default since PostgreSQL 14) when you create the user.
 
 ----
 
@@ -81,8 +83,8 @@ In any case, it can be found with the command :  `su postgres -c "psql -t -P for
 ----
 
 # this line must be adapted to you installation and put into pg_hba.conf
-# host  <database>         <user>          <rudder server IP>/32       md5
-host    rudder             rudder          196.168.0.1/32           md5
+# hostssl  <database>      <user>          <rudder server IP>/32       scram-sha-256
+hostssl    rudder          rudder          192.168.0.1/32              scram-sha-256
 
 ----
 
@@ -97,6 +99,21 @@ In any case, it should be in the same directory as `pg_hba.conf`.
 listen_addresses = '*'
 
 ----
+
+The connection between the Rudder server and the database carries the database password, the reports and the
+compliance data: encrypt it. Enable TLS on the PostgreSQL server, in the same file:
+
+----
+
+ssl = on
+ssl_cert_file = '/path/to/server.crt'
+ssl_key_file = '/path/to/server.key'
+
+----
+
+With the `hostssl` line above, the database refuses unencrypted connections from the Rudder server, and the Rudder
+web application and `rudder-relayd` use TLS automatically. They do not verify the database server certificate, so
+keep the database on a network you trust.
 
 Finally restart PostgreSQL service:
 
