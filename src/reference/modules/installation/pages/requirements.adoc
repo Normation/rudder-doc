@@ -46,7 +46,7 @@ using the provided hostname.
 
 === JVM Version
 
-Rudder fully supports OpenJDK JVM version 17 and later. Usage of long term support version is recommended.
+Rudder fully supports OpenJDK JVM version 17 to 26 (27 and later are currently incompatible). Usage of long term support version is recommended.
 
 Other JVM should work, but they are not thoroughly tested. Please contact the Rudder team for more information on that topic or
 dedicated support.
