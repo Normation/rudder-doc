@@ -1,0 +1,18 @@
+[cols="<.^2,<.^2,<.^1,<.^4", options="header"]
+|=======================
+|From|To|Port|Usage
+|User or API client|Root server| *443/tcp* | Access the Web interface and API
+.2+|Node .2+|Policy server (relay or root) | *443/tcp* | Send inventories and reports, fetch files. Windows nodes, and Linux nodes in HTTPS-only mode, also fetch their policies.
+| *5309/tcp* | Linux nodes: fetch policies and shared files (not used in HTTPS-only mode)
+.3+|Relay .3+|Root server | *443/tcp* | Send inventories and reports, fetch files
+| *5309/tcp* | Fetch policies (not used in HTTPS-only mode)
+| _22/tcp_ | *[optional]* Synchronize policies with rsync over SSH
+|Relay or root server|Linux node| _5309/tcp_ .2+| *[optional]* Trigger remote agent runs
+|Root server|Relay|_443/tcp_
+|=======================
+
+NOTE: These are the default ports. They can be
+xref:administration:security_network.adoc#change-ports[changed]. On the root server, the Web interface and API can
+also be xref:administration:security_web.adoc#split-virtual-hosts[separated from node communication], using a
+different port, IP address or hostname, so that the user and API client flows can be filtered independently from the
+node flows.

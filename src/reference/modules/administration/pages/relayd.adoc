@@ -37,7 +37,9 @@ Relayd operates on different data directories:
 Relayd exposes its API on http://localhost:3030/rudder/relay-api/:
 
 * A system control API on `http://localhost:3030/rudder/relay-api/1/system/`
-* The relay API on `http://localhost:3030/rudder/relay-api/1/{remote-run, shared-files, shared-folder}/`. These endpoints are also publicly exposed on https://relay.example.com/rudder/relay-api/.
+* The relay API on `http://localhost:3030/rudder/relay-api/1/{remote-run, shared-files, shared-folder}/`. These endpoints are also exposed through the Web server on https://relay.example.com/rudder/relay-api/,
+with access restrictions: `remote-run` only accepts local calls (and, on relays, calls from their policy server),
+and the other endpoints only accept the xref:administration:security_network.adoc#allowed-networks[allowed networks].
 
 See the https://docs.rudder.io/api/relay/[API documentation] for more information.
 
@@ -95,12 +97,19 @@ See the https://docs.rudder.io/api/relay/#tag/System/operation/getStatus[API doc
 
 See the https://docs.rudder.io/api/relay/#tag/System/operation/getMetrics[API documentation] for details.
 
+[[relayd-security]]
 == Security
 
 Relayd runs with the `rudder-relayd` user and the `rudder` group.
-It also runs in a dedicated SELinux context on RHEL, and on recent
-systemd versions it runs with limited access to the filesystem (can only
-write into predefined data directories).
+It also runs in a dedicated SELinux context on RHEL.
+
+The `rudder-relayd` service uses the following systemd hardening options:
+
+* `PrivateTmp=true`: gives the service its own private `/tmp` and `/var/tmp` directories
+* `ProtectSystem=strict`: makes the system filesystem read-only for the service, except for the following data directories
+* `ReadWritePaths=/var/rudder/reports /var/rudder/inventories /var/rudder/shared-files /var/rudder/cfengine-community/state`
+
+If you use the rsync synchronization mode, see the security recommendations in the <<_synchronization_via_ssh,next section>>.
 
 == Synchronization via ssh
 
@@ -111,6 +120,7 @@ For this reason, there is an option to replace this synchronization with rsync.
 For this option to work, you need to have an ssh access from the relay to the server.
 
 Here are the steps to enable it:
+
 * have a default key on the relay, if you don't, simply run `ssh-keygen`
 * copy the relay's public key on the server
 ** on the relay `cat /root/.ssh/id_rsa.pub`
