@@ -21,7 +21,7 @@ In that part of the documentation, we will focus of user management without thes
 In Rudder, authentication providers and user/role credentials are defined separately:
 
 - authentication providers are configured in the `/opt/rudder/etc/rudder-web.properties` main configuration file. Change to that file require a restart of Rudder.
-- user/role credentials are configured in the `/opt/rudder/etc/rudder-users.xml` file. Changes in that file only require a reload action, either thanks to the user management interface and API. A restart of Rudder also takes the changes into account.
+- user/role credentials are configured in the `/opt/rudder/etc/webapp/rudder-users.xml` file. Changes in that file only require a reload action, either thanks to the user management interface and API. A restart of Rudder also takes the changes into account.
 
 Their content and modification are detailed in the following sections.
 
@@ -78,7 +78,7 @@ Users are asked for a code after they log in successfully with their username an
 TOTP is *not* applied in these cases:
 
 * users who log in with the *OpenID Connect* (OIDC) or *OAUTHv2* providers: the external identity provider is expected to enforce the
-second factor itself (see the xref:administration:security.adoc#_authentication_and_user_management[security recommendations]),
+second factor itself (see the xref:administration:security_web.adoc#authentication[security recommendations]),
 * the super admin account (`rudder.auth.admin.login`), which is always skipped since it is meant to be a recovery account.
 
 ====
@@ -109,7 +109,7 @@ The user will then be asked to enroll again the next time they log in.
 
 == User configuration file
 
-`/opt/rudder/etc/rudder-users.xml` is the main configuration file for managing users and roles in Rudder.
+`/opt/rudder/etc/webapp/rudder-users.xml` is the main configuration file for managing users and roles in Rudder.
 More precisely, it allows to:
 
 - list each user allowed to access Rudder, along with their granted permissions to see or do things in Rudder. In the case of the default `file` authentication provider, it also allows to store user password hash.
@@ -122,11 +122,11 @@ Every modification of this file should be followed by a reload of the table in t
 === File format
 
 The credentials of a user are defined in the XML file
-`/opt/rudder/etc/rudder-users.xml`. This file expects the following format:
+`/opt/rudder/etc/webapp/rudder-users.xml`. This file expects the following format:
 
 ----
 
-<authentication unsafe-hashes="false" hash="bcrypt" case-sensitivity="true">
+<authentication hash="argon2id" case-sensitivity="true">
   <custom-roles>
     <role name="NodeAccess" permissions="node_read,node_write" />
     <role name="RuleAccess" permissions="rule_read,rule_write" />
@@ -152,7 +152,7 @@ The `user` tag allows to declare a known user in Rudder.
 The `name` attributes is mandatory (non-empty).
 It defines the login that the user will use to connect to Rudder.
 
-The `password` attribute is optional. It stores the user's password hash when the `file` authentication provider is used. The value must be a bcrypt-hashed password when the `unsafe-hashes` authentication attribute is `false`, and otherwise when it is `true` it can also be hashed with md5, sha, but this will be soon deprecated (see details in the password section below).
+The `password` attribute is optional. It stores the user's password hash when the `file` authentication provider is used. The value must be an Argon2id or bcrypt hash (see the <<_passwords,passwords>> section below).
 
 The `permissions` attribute is optional. It lists granted permissions to the user. A user without permissions has no rights.
 
@@ -161,7 +161,7 @@ The `tenants` attribute is optional. It lists tenants which the user has access 
 [[_logins]]
 === Login case-sensitivity
 
-Logins are case-sensitive by default. To change this behavior yon can modify the parameter `case-sensitivity` to `false` in `/opt/rudder/etc/rudder-users.xml`, then restart the application (`systemctl restart rudder-jetty`).
+Logins are case-sensitive by default. To change this behavior yon can modify the parameter `case-sensitivity` to `false` in `/opt/rudder/etc/webapp/rudder-users.xml`, then restart the application (`systemctl restart rudder-jetty`).
 
 This option can be used to get consistent authentication constraints on login with an external xref:plugins:auth-backends.adoc[authentication provider], typically with an `Active Directory` based authentication.
 
@@ -176,78 +176,48 @@ When you change the case-sensitivity, make sure there is no potential conflicts 
 [[_passwords]]
 === Passwords
 
-The authentication tag should have a "hash" attribute, making "password" attributes
-on every user expect hashed passwords. Not specifying a hash attribute will fall back
-to `bcrypt` passwords.
+Passwords in the users file are stored hashed:
 
-Since Rudder 8.2, the "hash" value is always forced to "bcrypt" and another attribute "unsafe-hashes" is introduced to indicate if user passwords with other legacy hashes (md5, sha) should be detected automatically and still be used for login. It is set automatically to `unsafe-hashes="true"` during Rudder startup to migrate from one of those legacy hash values to "bcrypt", and passwords should be migrated manually to bcrypt-hashed ones, after which the value should be set to `false`. Otherwise if "bcrypt" is the one already used during startup, `unsafe-hashes="false"` is set and there is nothing to migrate.
+* *Argon2id* is used for all new passwords, set in the user management page or with the API, since Rudder 9.0.
+By default, it uses 128 MiB of memory, 3 iterations and a parallelism of 1. These parameters can be changed in
+`/opt/rudder/etc/rudder-web.properties` with `rudder.argon2.memory` (in KiB, `131072` by default),
+`rudder.argon2.iterations` and `rudder.argon2.parallelism`.
+* *bcrypt* hashes, used by default before Rudder 9.0, are still accepted. Change these passwords to get Argon2id hashes.
+* *Unsalted hashes* (md5, sha1, sha256, sha512) are not accepted since Rudder 9.0. A user whose password uses one of them
+cannot log in until the password is changed.
 
-[CAUTION]
-====
+At startup, Rudder sets the `hash` attribute of the `authentication` element to `argon2id`, and removes the
+`unsafe-hashes` attribute used by older versions.
 
-In Rudder version 9.0, support for legacy hashes is dropped definitively, and the `unsafe-hashes` attribute will be removed during startup.
-So, please read below how to enforce safer hashing algorithm for the passwords of users in Rudder.
-
-====
-
-Therefore the algorithm used to create the hash (and verify it during authentication) is always `bcrypt` by default, others algorithms are only recognised for passwords of existing users.
-The corresponding algorithm and the Linux shell command needed to obtain the hash of
-the "secret" password for this algorithm are listed here:
-
-.Hashed passwords algorithms list
-
-[options="header"]
-
-|====
-| Algorithm | Linux command to hash the password | Note
-| bcrypt    | `htpasswd -nBC 12 ""  \| tr -d ':\n' \| sed 's/$2y/$2b/'` | Highly recommended
-| md5       | `read mypass; echo -n $mypass \| md5sum` | *Insecure*, should not be used
-| sha1      | `read mypass; echo -n $mypass \| shasum` | *Insecure*, should not be used
-| sha256    | `read mypass; echo -n $mypass \| sha256sum` | *Insecure*, should not be used
-| sha512    | `read mypass; echo -n $mypass \| sha512sum` | *Insecure*, should not be used
-|====
-
-.BCrypt parameters
-[NOTICE]
-===========
-
-By default, RUDDER uses bcrypt with **2b** as version and the *cost set to 12*. If you want to change the cost value, you need to set it
-in the `rudder.bcrypt.cost` property in `/opt/rudder/etc/rudder-web.properties`.
-
-===========
-
-When using the suggested commands to hash a password, you must enter the
-command, then type your password, and hit return. The hash will then be
-displayed in your terminal. This avoids storing the password in your shell
-history.
-
-Here is an example of authentication file with the `secret` password hashed using `bcrypt` for user `carol`:
+To write a hash directly in the file, use the standard encoded Argon2id format
+(`$argon2id$v=19$m=<memory>,t=<iterations>,p=<parallelism>$<salt>$<hash>`), produced for example by the `argon2`
+command (from the `argon2` package). Enter the command, type the password, then hit return, so that the password
+is not stored in your shell history:
 
 ----
+read -rs mypass; printf '%s' "$mypass" | argon2 "$(openssl rand -base64 16)" -id -t 3 -m 17 -p 1 -e
+----
 
-<authentication unsafe-hashes="false" hash="bcrypt" case-sensitivity="true">
-  <!-- In this example, the hashed password is: "secret", hashed as a bcrypt value -->
-  <user name="carol" password="$2b$12$C5QXJEHER1vwriBe7s7FROpfMmeKc9.Lz.n68SOYsxagQIsJARv.S" role="administrator"/>
+A bcrypt hash, for example from the `htpasswd` command (from the Apache tools), is also accepted:
+
+----
+htpasswd -nBC 12 "" | tr -d ':\n' | sed 's/$2y/$2b/'
+----
+
+Here is an example of users file with an Argon2id hash for user `carol`:
+
+----
+<authentication hash="argon2id" case-sensitivity="true">
+  <user name="carol" password="$argon2id$v=19$m=131072,t=3,p=1$<salt>$<hash>" role="administrator"/>
 </authentication>
-
 ----
-
-[CAUTION]
-====
-
-But beware of usages of bcrypt : the bcrypt algorithm itself is considered a legacy algorithm.
-In upcoming versions, safer algorithms are supported for more security.
-Meanwhile, see the https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#bcrypt[OWASP recommendations] for avoiding
-security issues from the usage of bcrypt.
-
-====
 
 == User roles and fine-grained authorizations
 
 For every user you can define a set of permissions (roles or individual rights), allowing it to access different
 pages or to perform different operations in Rudder.
 
-To ease management of authorization, you can also build custom roles with their own list of individual rights and roles, and assign fined-grained permissions to users in Rudder. The custom roles needs to be defined in the `/opt/rudder/etc/rudder-users.xml` file. The user management interface allows to assign those rights to every user and see all the permissions of a user.
+To ease management of authorization, you can also build custom roles with their own list of individual rights and roles, and assign fined-grained permissions to users in Rudder. The custom roles needs to be defined in the `/opt/rudder/etc/webapp/rudder-users.xml` file. The user management interface allows to assign those rights to every user and see all the permissions of a user.
 
 === Rights
 
@@ -362,7 +332,7 @@ image::details_rights.png[]
 ==== Custom roles
 
 You can define custom roles as union set of any permissions, ie any rights or other roles.
-Custom roles are defined in the files `/opt/rudder/etc/rudder-users.xml` with the following syntax:
+Custom roles are defined in the files `/opt/rudder/etc/webapp/rudder-users.xml` with the following syntax:
 
 ```
 <authentication>
@@ -399,7 +369,7 @@ The UI is available in the `Administration` menu on `User management` entry (1):
 
 image::usermanagement-ui.png[]
 
-With that UI, you can add a new user (2), reload `/opt/rudder/etc/rudder-users.xml` file from disk (3) and see
+With that UI, you can add a new user (2), reload `/opt/rudder/etc/webapp/rudder-users.xml` file from disk (3) and see
 what is the current authentication method configured for users (4) (see the xref:plugins:auth-backends.adoc[authentication
 backends plugin] for more information on that subject).
 You also have a table of all non-deleted users and their information (5).
@@ -407,7 +377,7 @@ You also have a table of all non-deleted users and their information (5).
 [WARNING]
 ====
 
-The given role list is the one statically configured in `/opt/rudder/etc/rudder-users.xml`. Some plugin
+The given role list is the one statically configured in `/opt/rudder/etc/webapp/rudder-users.xml`. Some plugin
 are able to change that list when user logs in if centralized authorization management is used. For example, OIDC plugin can do that.
 In that case, the actual list of role the user got is logged in the application logs and a warning message is displayed instead of (4).
 
