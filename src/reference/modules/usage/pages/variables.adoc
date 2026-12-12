@@ -155,11 +155,11 @@ Example of behavior for the default algorithm ('moo'):
 }
 ----
 
-==== Global parameter
+==== Global properties
 
-Using this, you can specify common file headers (this is the default parameter, `rudder_file_edit_header`), common DNS or domain names, backup servers, site-specific elements...
+A global property is a property defined at the global level: every node gets it, and groups and nodes can override its value following the inheritance rules above. Read it with `${node.properties[name]}`, like any other property (see the syntax table below).
 
-Rudder provides a simple way to add common and reusable variables in either plain directives, or techniques created using the technique editor: the parameters.
+Typical uses are common file headers (Rudder provides `rudder_file_edit_header`), DNS or domain names, backup servers, site-specific elements.
 
 image::rudder-parameters.png[Parameters]
 
@@ -243,9 +243,9 @@ image::view-property-inheritance.png[Viewing property overrides]
 
 ====
 
-Node properties usage inside techniques should be avoided in techniques as they are only linted when used in
-a directive parameters.
-If needed, use parameters in your technique and fill its value with a node property to use its value inside a technique.
+In a technique, `${node.properties[name]}` is expanded by the agent: a missing property is only visible at run time.
+In a directive parameter, it is expanded during policy generation, which fails if the property is missing.
+To have that check for a value used by a technique, prefer a technique parameter filled in the directive with `${node.properties[name]}`.
 ====
 
 [cols="3", options="header"]
@@ -253,6 +253,10 @@ If needed, use parameters in your technique and fill its value with a node prope
 |Use case
 |name=datacenter, value="Paris"
 |name=datacenter, value={"dns": "1.1.1.1"}
+
+|Linux / Windows technique
+|`${node.properties[datacenter]}`
+|`${node.properties[datacenter][dns]}`
 
 |Directive
 |`${node.properties[datacenter]}`
@@ -1079,7 +1083,7 @@ You can read a xref:rudder-by-example:ROOT:files/advanced-file-templating.adoc[f
 
 Variables can be used in directives where technique parameters are defined. These variables are expanded for each node during policy generation and checks are done at that moment, like if the variable is correctly defined.
 
-You should always prefer to use node properties with global parameter and group properties inheritance to define such parameters for configuration data and keep variable from generic methods or technique for information only available on the node at run time.
+You should always prefer to use node properties with global properties and group properties inheritance to define such parameters for configuration data and keep variable from generic methods or technique for information only available on the node at run time.
 
 ==== Node properties expansion in directives
 
@@ -1104,7 +1108,7 @@ where:
 You may want to provide a default value to node properties expansion to avoid a policy generation error due to missing node properties.
 This is also a good case to allow a simple override mechanism for a parameter where only some nodes have a specific value.
 
-You can also use other node properties, or other Rudder parameters as defaults, using the same syntax as above.
+You can also use other node properties as defaults using the same syntax as above.
 
 NOTE: This syntax is not available in Technique Editor. The preferred method in Technique Editor is to use the `Variable String with Default` generic method, or use a Technique Parameter.
 
@@ -1116,7 +1120,7 @@ Some examples:
 
 ${node.properties[datacenter][id] | default = "LON2" }
 ${node.properties[datacenter][name] | default = """Co-location with "Hosting Company" in Paris (allows quotes)""" }
-${node.properties[datacenter][id] | default = "${rudder.properties[default_datacenter]} }"
+${node.properties[datacenter][id] | default = "${node.properties[default_datacenter]}" }
 ${node.properties[netbios_name] | default = "${rudder.node.hostname}" }
 ${node.properties[dns_suffix] | default = ${node.properties[datacenter][dns_suffix] | default = "${rudder.node.hostname}.example.com" }
 

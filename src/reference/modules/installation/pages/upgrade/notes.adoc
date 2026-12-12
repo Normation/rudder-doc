@@ -32,17 +32,31 @@ xref:administration:webapp.adoc#webapp-security[webapp security] to add them to 
 
 == Tenants
 
-== Rudder parameters syntax deprecation
+== Global properties syntaxes
 
-The syntax to access the properties is being made more consistent, with the deprecation
-of old variants, in favor of the `${rudder.properties[X]}` syntax.
-
-The following cases are deprecated and will stop working in directive parameters, breaking the generation.
-Usage in techniques is deprecated and will stop working in a future version.
+A global property is a node property defined at the global level: read it with
+`${node.properties[X]}` in directives, and with `{{{vars.node.properties.X}}}` in mustache
+templates. The other syntaxes are removed:
 
 * `${rudder.param.X}`
 * `${rudder.parameters[X]}`
 * `${rudder_parameters.X}`
+
+Rudder 9.2 rejects `${rudder.param.X}` and `${rudder.parameters[X]}` in directive parameters,
+group and node properties, and global parameters: policy generation fails until they are
+replaced. The technique editor rejects `${rudder.parameters[X]}` and `${rudder_parameters.X}`.
+
+Rudder 10.0 removes them from techniques and agents: `${rudder_parameters.X}` and
+`${rudder.parameters[X]}` are no longer defined on agents, and the `rudder-parameters.json`
+file is no longer written. `${node.properties[X]}` returns the value after group and node
+overrides, where `${rudder_parameters.X}` returned the global value only.
+
+The `policy-generation-pre-start` hook `/opt/rudder/etc/hooks.d/policy-generation-pre-start/10-check-removed-parameter-syntax`
+makes policy generation fail when a technique in the configuration repository still uses a
+removed syntax, and lists the files and lines involved.
+Techniques of the standard library are fixed in 10.0: if your library is not updated automatically,
+run `rudder server upgrade-techniques` (see xref:reference:techniques.adoc#_technique_upgrade[Technique upgrade]).
+To skip the check, remove the hook or its execute bit.
 
 == Windows agent
 
