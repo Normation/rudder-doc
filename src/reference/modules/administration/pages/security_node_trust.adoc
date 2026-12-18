@@ -268,7 +268,7 @@ NOTE: As long as the virtual hosts are not xref:administration:security_web.adoc
 is also used for the Web interface and API. To only change the Web interface and API certificate, see
 xref:administration:security_web.adoc#web-certificate[Web interface and API certificate] instead.
 
-The new certificate must have `digitalSignature`, `keyEncipherment` and `dataEncipherment` as `keyUsage`.
+The new certificate must have `digitalSignature` as `keyUsage`.
 
 You can either:
 
@@ -375,6 +375,9 @@ On each node (including the server and relays), you need for the agent:
 * A private key. There is no specific requirement on its type (as long as it can be used with TLS 1.3) or size.
 * An X.509 certificate signed by your CA. It must:
 ** have `digitalSignature` as `keyUsage`
+** have `clientAuth` (TLS Web Client Authentication) in its `extendedKeyUsage`, if it has this extension.
+Otherwise, the policy server aborts the TLS connection with an `unsupported certificate` alert,
+and logs `unsuitable certificate purpose` in the Web server's error log.
 ** have a Subject DN containing `UID=<node id>`, where `<node id>` is the node's ID in Rudder. If this is not possible,
 the node ID can be put in the `Subject Alternative Name` extension instead (see <<node-id-in-san>>).
 
@@ -382,11 +385,14 @@ On the server and relays, the certificate used by the Web server must have:
 
 * the server's hostname in the `Subject Alternative Name` extension. It can hence be a standard Web server certificate
 (compatible with _Let's Encrypt_ for example).
-* `digitalSignature` and `keyEncipherment` as `keyUsage`
+* `digitalSignature` as `keyUsage`
+* `serverAuth` (TLS Web Server Authentication) in its `extendedKeyUsage`, if it has this extension.
 
 NOTE: The hostname included in the certificate must be the one used by the agents to connect to the server (their policy server configuration).
 
-If you use the same certificate for the server's agent and the Web server, it must contain both the node ID and the server's hostname.
+If you use the same certificate for the server's agent and the Web server, it must meet both sets of requirements:
+the node ID in the Subject DN (or in the SAN, see <<node-id-in-san>>), the server's hostname in the SAN, and both
+`clientAuth` and `serverAuth` in its `extendedKeyUsage`.
 
 === Install the certificates on the nodes
 
@@ -448,7 +454,13 @@ in `/var/rudder/lib/ssl/policy_server_ca.pem`. When omitted, the system CA store
 Then:
 
 . Restart the webapp with `systemctl restart rudder-jetty`.
-. Run the agent on the Rudder server to apply the changes: `rudder agent run`.
+. Once the policy generation triggered by the restart has finished, run the agent on the Rudder server
+to apply the changes: `rudder agent run`.
+
+NOTE: From then on, nodes that are not configured yet cannot communicate with the server: their policy updates
+fail (`No suitable server found`), and so do their report uploads (`public key does not match pinned public key`).
+They keep their reports and send them once configured. To keep this window short, prepare the certificates of all
+nodes beforehand.
 
 The configuration changes are propagated to the nodes by the server, and are persistent on the nodes, to prevent downgrade attacks.
 To change one of these parameters later, you need to update it on all nodes.
@@ -459,25 +471,52 @@ To change one of these parameters later, you need to update it on all nodes.
 By default, the server looks for the node ID in the `UID` attribute of the certificate's Subject DN. If you cannot issue such certificates,
 you can put the node ID in the Subject Alternative Name (`SAN`) instead, and adapt the Web server configuration.
 
-Create the `/opt/rudder/etc/rudder-apache-nodes-auth.conf` file, which is automatically included by the Web server configuration:
+On the server and on every relay, create the `/opt/rudder/etc/rudder-apache-nodes-auth.conf` file, which is automatically
+included by the Web server configuration. For example, when the first DNS entry of the SAN is `<node id>.example.com`:
 
 [source,apache]
 ----
-# Not used by the auth process, only for logging purpose
-SSLUserName SSL_CLIENT_SAN_DNS_1
+# Optional, for logging only: the user name in the access log
+SSLUserName SSL_CLIENT_SAN_DNS_0
 
-# RewriteCond only matching a node of ID equal to $1
-RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_0}=$1.example.com" "^(.+)=\1$" [OR]
-RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_1}=$1.example.com" "^(.+)=\1$"
+# Only matches a certificate for the node ID of the requested URL ($1)
+RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_0}=$1.example.com" "^(.+)=\1$"
 ----
 
-* The optional `SSLUserName` value allows showing the node ID as user name in the logs. When absent, no user is logged (`-` in the log).
+* `SSLUserName` sets the user name in the access log, here the SAN entry (`<node id>.example.com`). When absent, no user is logged (`-` in the log).
 * The `RewriteCond` lines must only match a valid certificate for the requested node:
 ** `$1` is the node ID extracted from the requested URL.
 ** The first part is a value extracted by Apache from the certificate (see the list of available variables in the Apache documentation).
-When using a DNS entry in the SAN, you need to specify the index of the entry. You can use `[OR]` to allow matching the ID from several places in the certificate.
+When using a DNS entry in the SAN, you need to specify the index of the entry, starting from `0`.
 ** Replace `example.com` by the domain used in your certificates. For example, if the first DNS entry of the SAN contains `rudder-<node id>.company.com`,
 the condition is `RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_0}=rudder-$1.company.com" "^(.+)=\1$"`.
+** To match the node ID in one of several places, add one `RewriteCond` line for each, and end all of them but the last with `[OR]`.
+For example, if your PKI does not guarantee the order of the SAN entries, and the node ID can be in the first or the second DNS entry:
++
+[source,apache]
+----
+# Optional, for logging only: the user name in the access log
+SSLUserName SSL_CLIENT_SAN_DNS_0
+
+# Only matches a certificate for the node ID of the requested URL ($1),
+# in the first or the second DNS entry of the SAN
+RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_0}=$1.example.com" "^(.+)=\1$" [OR]
+RewriteCond "%{SSL:SSL_CLIENT_SAN_DNS_1}=$1.example.com" "^(.+)=\1$"
+----
++
+`SSLUserName` only logs one entry: when the node ID is in the second one, the log shows the first one (often the hostname).
+* This file replaces the default check of the `UID` in the Subject DN. To also accept certificates with the node ID in the `UID`,
+for example during a migration, add this condition before the other ones:
++
+[source,apache]
+----
+RewriteCond "%{SSL:SSL_CLIENT_S_DN_UID}=$1" "^(.+)=\1$" [OR]
+----
+
+WARNING: Any certificate signed by a CA trusted by the server, with a matching SAN entry, is accepted for the node.
+Use a custom CA (`rudder.server.certificate.ca.path`), or a domain for which only your own CA issues certificates:
+with the system CA store, anyone who can obtain a certificate for `<node id>.example.com`, with client authentication,
+from a public CA, can download the node's policies.
 
 Then apply the change with `systemctl reload apache2` (or `systemctl reload httpd` depending on your OS).
 
@@ -516,7 +555,10 @@ rudder-cf-serverd.service - CFEngine file server
 To check a node's certificate:
 
 * The command `openssl x509 -in /opt/rudder/etc/ssl/agent-http.cert -noout -subject` should return a line like `subject=UID=1ba6a1b9-e7d4-4588-a760-f6405ec3d445`.
-If the `UID` is not present (and not configured in the <<node-id-in-san,SAN>>), the node will not be able to download its policies from the server, even if the certificate is valid.
+If the `UID` is not present (and not configured in the <<node-id-in-san,SAN>>), the node will not be able to download its policies from the server, even if the certificate is valid:
+the server answers `404 Not Found`.
+* The command `openssl x509 -in /opt/rudder/etc/ssl/agent-http.cert -noout -ext extendedKeyUsage` should list `TLS Web Client Authentication`,
+or return nothing if the certificate has no `extendedKeyUsage`.
 * For server certificates, the command `openssl x509 -noout -ext subjectAltName -in server.cert` should return something like:
 +
 ----
