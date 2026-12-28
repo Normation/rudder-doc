@@ -505,7 +505,15 @@ System variables like `ipv4[eth0]` are actually STRINGS in jinja2, not JSON, so 
 
 |`sys.domain`
 |Node's domain as discovered by the agent
+
+|`sys.os_release[VERSION_CODENAME]`
+|Codename of the OS release (like "trixie" or "noble"), read from `/etc/os-release`.
+Only defined when this file contains a `VERSION_CODENAME` entry, such as on Debian and Ubuntu.
 |===
+
+`sys.os_release` contains all the entries of `/etc/os-release` (like `ID`, `VERSION_ID`
+or `PRETTY_NAME`). For example, `${sys.os_release[VERSION_CODENAME]}` is useful to build
+a distribution-specific APT repository line in a directive.
 
 There are also more variables available, all documented in https://docs.cfengine.com/docs/3.18/reference-special-variables-sys.html[this page].
 
