@@ -1,0 +1,309 @@
+[[multi-tenants]]
+= Multi-tenancy
+
+Tenants split the nodes and the configuration objects of one Rudder server between several groups of users, for example several teams of the same company working on servers or laptops in different datacenters or countries.
+A user only sees, changes and applies what belongs to their tenants.
+
+This feature requires the xref:plugins:multi-tenants.adoc[multi-tenants plugin], which declares the tenants.
+Nothing changes as long as no user or API account is restricted to some tenants, and the security tag of no object lists tenants.
+
+== How it works
+
+Tenants are set in two places:
+
+* on *users and API accounts*: the list of tenants they have access to;
+* on *nodes and configuration objects*: a _security tag_, which says which tenants the object belongs to. It is not related to the key/value tags of rules and directives.
+
+A user sees an object when they share a tenant with it.
+
+Tenants come on top of xref:administration:users.adoc[permissions], they don't replace them.
+Changing a rule requires both the `rule_write` right and write access to a tenant of that rule.
+
+In this page, an _administrator_ is a user or an API account with access to all tenants (`*`).
+This is the default for users and API accounts.
+
+=== Tenants of users and API accounts
+
+[cols="1,3", options="header"]
+|===
+| Value | Access
+
+| `*`, or no `tenants` attribute
+| all tenants, and the objects without a security tag
+
+| `zoneA`
+| read and write on `zoneA`
+
+| `zoneA:r`
+| read only on `zoneA`
+
+| `zoneA,zoneB:r`
+| read and write on `zoneA`, read only on `zoneB`
+
+| `-`, or an empty value
+| no tenant: the objects of the tenants are not visible, and nothing can be changed
+|===
+
+`zoneA:rw` is the same as `zoneA`.
+In a list, `-` wins over every other value, then `*`.
+
+* *Users*: set the `tenants` attribute in xref:administration:users.adoc[`rudder-users.xml`], then reload the users:
++
+[source,xml]
+----
+<user name="alice" password="..." permissions="user" tenants="zoneA,zoneB:r" />
+----
+* *Users of an identity provider*: the tenants can come from the provider, see the xref:plugins:auth-backends.adoc[authentication backends plugin].
+* *API accounts*: choose the tenants in the API account form, in _Administration > API accounts_, or with the API. An account can not be given wider access than the user who creates it.
+
+=== Security tag of an object
+
+[cols="1,1,1", options="header"]
+|===
+| Security tag | Who sees and uses the object | Who changes it
+
+| none
+| administrators
+| administrators
+
+| `open-ro`
+| everybody
+| administrators
+
+| `{"tenants":["zoneA","zoneB"]}`
+| administrators, users of `zoneA` or `zoneB`
+| administrators, users with write access to `zoneA` or `zoneB`
+|===
+
+Nodes, rules, directives, groups, techniques, global properties, the categories of these objects, campaigns, security benchmarks and data sources have a security tag.
+
+The objects provided by Rudder that everybody needs have the `open-ro` security tag: root categories, special targets like _All nodes_, techniques shipped with Rudder.
+
+The web interface displays a group, a technique or a directive only if the user also sees the categories that contain it, and for a directive its technique.
+A rule in a category that the user can't see is listed under _Rules with a missing/deleted category_.
+
+== What a restricted user can do
+
+* *Create*: the new object gets the tenants on which the user has write access. A user with no such tenant can not create anything. To create an object in a category, it is enough to see that category.
+* *Change and delete*: the user needs write access to one of the tenants of the object. An object shared by `zoneA` and `zoneB` can be changed by both.
+* *Change the security tag*: only administrators can. The security tag sent by another user is ignored.
+
+For a user who can't see it, an object behaves as if it did not exist, in the web interface and in the API.
+
+=== Change history, change requests and archives
+
+* *Event logs*: a user sees the events recorded while the object belonged to one of their tenants, or was `open-ro`. Events recorded before Rudder 9.2 are visible to administrators only.
+* *Change requests*: a user sees a change request if they see every object it changes, and needs write access to all of them to validate, deploy or decline it.
+* *Archive export*: the archive contains what the user sees.
+* *Archive import*: the archive is checked before anything is written. If the user can't write one of the objects it creates or changes, nothing is imported.
+* *Restoring the configuration from a git backup*: administrators only.
+
+== What is applied on nodes
+
+The security tag of a rule also limits what the rule applies, whoever starts the policy generation, and even when the plugin is disabled:
+
+* *Nodes*: a rule of `zoneA` only applies to nodes of `zoneA`, whatever the groups it targets. If it targets _All nodes_, it applies to all the nodes of `zoneA`.
+* *Directives*: a rule of `zoneA` ignores the directives that `zoneA` can't see, including those without a security tag.
+* *Rules without a security tag and `open-ro` rules*: they apply to every node they target, whatever its tenants.
+
+The members of a group are limited to the nodes that the tenants of the group can see, for static and dynamic groups.
+A group without a security tag, or `open-ro`, can contain any node.
+
+A global property only reaches the nodes that its tenants can see.
+A node without a security tag only gets the global properties that have no security tag or are `open-ro`.
+Property names are shared by all tenants: two tenants can't both define a global property with the same name.
+
+== Organizing objects
+
+A setup that works for most cases:
+
+* *One tenant per team, datacenter or country*, with its nodes, and one category per tenant for its rules, groups and techniques.
+* *Common techniques and directives in `open-ro`*, maintained by administrators. Every tenant can use them in its own rules, none can change them.
+* *Company-wide rules without a security tag*. They apply to all the nodes they target, and tenants don't see them in the list of rules.
+* *Several tenants on one object* only when these teams maintain it together, since each of them can change it for the others.
+
+[WARNING]
+====
+Do not give administration rights (`administration_write`, or the `administrator` role) to a user restricted to some tenants.
+These rights cover the settings of the whole server, including the users and the tenants themselves.
+====
+
+[[set-tenant-tags]]
+== Setting the security tag of an object
+
+Objects created by a restricted user get their security tag automatically.
+An administrator sets the security tag of the others: nodes, objects that existed before tenants were used, and objects shared between tenants.
+
+The web interface displays the tenants of rules and groups, but can't change their security tag yet.
+The security tag of a data source is set when it is created, from the tenants of its creator, and can't be changed.
+For the other objects, the method depends on where the object is stored.
+
+You should always only widen the security tag of a configuration object, i.e add tenants, or make the object `open-ro`.
+If you narrow it, the tenants you removed still see the past events of the object in the event logs.
+To restrict an object, create a new one with the security tag you want, and delete the first one.
+The security tag of a node can be changed freely.
+
+[WARNING]
+====
+Rudder does not check the security tags written directly in files or in LDAP.
+Use identifiers of declared tenants: a security tag that only contains unknown tenants makes the object visible to administrators only.
+====
+
+=== Nodes
+
+A new node has no security tag, so only administrators see it until they assign it to a tenant.
+
+----
+curl -H "X-API-Token: ${TOKEN}" -H "Content-Type: application/json" -X POST \
+  https://rudder.example.com/rudder/api/latest/securitytags/nodes \
+  -d '[{"tenantId": "zoneA", "nodeIds": ["<nodeId1>", "<nodeId2>"]}]'
+----
+
+This replaces the security tag of the nodes: with this API, a node belongs to one tenant.
+To remove the security tag of nodes, send the list of their identifiers with the `DELETE` method to the same URL.
+
+=== Techniques
+
+The techniques of the technique editor are in `/var/rudder/configuration-repository/techniques/ncf_techniques/<id>/<version>/`.
+Declare the security tag in their `technique.yml`:
+
+[source,yaml]
+----
+security: open-ro
+# or
+security:
+  tenants: [zoneA, zoneB]
+----
+
+A technique category declares it inside `<xml>` in its `category.xml`:
+
+[source,xml]
+----
+<security><open-ro/></security>
+<!-- or -->
+<security><tenants><tenant id="zoneA"/><tenant id="zoneB"/></tenants></security>
+----
+
+Then commit, and restart Rudder with the flag that makes it recompile every `technique.yml`:
+
+----
+# as root, open a shell as the rudder-webapp user
+rudder server su
+cd /var/rudder/configuration-repository
+git add techniques && git commit -m "Tag techniques with tenants"
+touch /var/rudder/lib/webapp/force_ncf_technique_update
+exit
+systemctl restart rudder-jetty
+----
+
+At every technique reload and at every start, Rudder copies the security tags of these files to the active techniques and their categories in LDAP.
+The files are the source of truth: a different value in LDAP is overwritten.
+
+=== Campaigns
+
+Campaigns (system updates, etc.) are JSON files in `/var/rudder/configuration-repository/campaigns/`.
+Add the security tag in their `info` object:
+
+[source,json]
+----
+{
+  "info": {
+    "id": "...",
+    "name": "...",
+    ...
+    "security": {"tenants": ["zoneA"]}
+  },
+  ...
+}
+----
+
+The rule and the directive generated by the campaign get the same security tag, so the campaign only applies to the nodes of its tenants.
+Then commit and restart:
+
+----
+rudder server su
+cd /var/rudder/configuration-repository
+git add campaigns && git commit -m "Tag campaigns with tenants"
+exit
+systemctl restart rudder-jetty
+----
+
+=== Security benchmarks
+
+Use the API, with the token of an administrator:
+
+----
+curl -H "X-API-Token: ${TOKEN}" -H "Content-Type: application/json" -X POST \
+  https://rudder.example.com/rudder/api/latest/securityBenchmarks/internal/<benchmarkId>/security \
+  -d '{"security": {"tenants": ["zoneA"]}}'
+----
+
+`"security": "open-ro"` makes a benchmark visible to every tenant.
+
+=== Rules, directives, groups, global properties and categories
+
+Rules, directives, groups, global properties, and the categories of rules and groups have their security tag in the `securityTag` LDAP attribute.
+Back up the server, then list the objects without a security tag:
+
+----
+# The LDAP password is in /opt/rudder/etc/rudder-passwords.conf
+LDAP="-x -H ldap://localhost/ -D cn=manager,cn=rudder-configuration -W"
+
+ldapsearch ${LDAP} -LLL -b "ou=Rudder,cn=rudder-configuration" \
+  '(&(|(objectClass=rule)(objectClass=ruleCategory)(objectClass=directive)(objectClass=nodeGroup)(objectClass=groupCategory)(objectClass=parameter))(!(securityTag=*))(!(isSystem=TRUE)))' dn
+----
+
+Write an LDIF file with one block per object:
+
+----
+dn: ruleId=32377fd7-02fd-43d0-aab7-28460a91347b,ou=Rules,ou=Rudder,cn=rudder-configuration
+changetype: modify
+replace: securityTag
+securityTag: {"tenants":["zoneA"]}
+
+dn: groupCategoryId=f0e1d2c3-...,groupCategoryId=GroupRoot,ou=Rudder,cn=rudder-configuration
+changetype: modify
+replace: securityTag
+securityTag: open-ro
+----
+
+Stop the web application before applying it, so that the change is read at the next start:
+
+----
+systemctl stop rudder-jetty
+ldapmodify ${LDAP} -f tags.ldif
+systemctl start rudder-jetty
+----
+
+Do not change the security tag of system objects (`isSystem=TRUE`).
+
+Restoring the configuration from a git backup also restores the security tags stored in that backup: objects backed up before this change lose the security tag you set in LDAP.
+
+[[remove-tenant]]
+== Removing a tenant
+
+Deleting a tenant in the plugin does not change the security tag of its nodes and objects.
+When no other tenant is in that security tag, only administrators see them, with the exception described in <<tenants-known-limitation>>.
+
+Before deleting a tenant:
+
+. assign its nodes to another tenant, or remove their security tag;
+. add another tenant to the security tag of its configuration objects, or delete them;
+. remove it from the users, the API accounts and the identity provider mapping.
+
+[WARNING]
+====
+Creating a tenant with the identifier of a deleted one gives access to every node and object that still has that identifier in its security tag.
+This allows to recover a tenant deleted by mistake.
+For a new team, datacenter or country, always use a new identifier.
+====
+
+[[tenants-known-limitation]]
+== Known limitation
+
+The web interface does not check the tenants of a user against the plugin after authentication:
+
+* a user still sees and changes the objects of a deleted tenant until it is removed from their `tenants` attribute, or from the identity provider mapping;
+* a restricted user still sees the objects of their tenants when the plugin is disabled or when its license expires, but can't change them.
+
+With an API token, access stops in both cases.

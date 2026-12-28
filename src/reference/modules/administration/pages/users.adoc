@@ -156,7 +156,7 @@ The `password` attribute is optional. It stores the user's password hash when th
 
 The `permissions` attribute is optional. It lists granted permissions to the user. A user without permissions has no rights.
 
-The `tenants` attribute is optional. It lists tenants which the user has access to. By default, there would be full access (equivalent to `tenants="*"`, see xref:plugins:multi-tenants.adoc[the multi-tenants plugin reference documentation]).
+The `tenants` attribute is optional. It lists tenants which the user has access to. By default, there would be full access (equivalent to `tenants="*"`), see xref:administration:tenants.adoc[multi-tenancy].
 
 [[_logins]]
 === Login case-sensitivity
