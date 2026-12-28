@@ -14,6 +14,21 @@ rudder server node-to-relay <aaaaaaaa-bbbb-cccc-dddd-eeeeeeee>
 
 ----
 
+== Configure the relay allowed networks
+
+[IMPORTANT]
+====
+This step is mandatory. Each relay has its own list of allowed networks,
+separate from the root server's. Nodes whose IP address is not in this list
+cannot download their policies from the relay or send their reports to it.
+====
+
+Go to *Settings* > *Allowed networks* and edit the section of your relay
+(not the root server's one). Add the networks of the nodes that will use
+this relay, in CIDR notation, for example `192.168.42.0/24`.
+
+Do this before attaching nodes to the relay.
+
 == Validation
 
 When every step has completed successfully:
@@ -24,12 +39,8 @@ When every step has completed successfully:
 
 [NOTE]
 ====
-
-You may have to run `rudder agent run` command on the relay, before adding new nodes
-under this relay.
-
-You also need to configure the allowed networks for the relay. You can do so by editing the correct section (the one about your relay) in the *Allowed networks* page, located in the *Settings*.
-
+You may have to run the `rudder agent run` command on the relay before adding
+new nodes under this relay.
 ====
 
 This is an example of node details pane showing a Rudder relay. Note the "Role:
@@ -44,6 +55,9 @@ image::RudderRelay.png[Relay]
 
 When you have at least one relay, you will likely want to add nodes
 on it.
+
+Before attaching nodes to the relay, make sure their networks are listed in the
+relay allowed networks (see <<_configure_the_relay_allowed_networks>>).
 
 You then have two possible cases:
 
@@ -73,4 +87,3 @@ rudder agent inventory
 
 After those steps, the node should be registered correctly on your Rudder
 infrastructure.
-
